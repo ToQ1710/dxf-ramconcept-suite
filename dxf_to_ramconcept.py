@@ -77,7 +77,16 @@ def _arc_from_bulge(p0, p1, bulge, max_seg):
     """Chia 1 doan cung (bulge) p0->p1 thanh cac diem <= max_seg. Tra ve gom ca p0 va p1."""
     from ezdxf.math import bulge_to_arc
     (cx, cy), a0, a1, r = bulge_to_arc(p0, p1, bulge)
-    pts = _sample_arc(cx, cy, r, a0, a1, max_seg)
+    # bulge_to_arc tra ve goc THO tu atan2 (-pi..pi) -> a1-a0 co the lech 2pi,
+    # khi do span am/qua lon => quet NHAM cung lon, nguoc huong (vd 93deg -> -266deg).
+    # Cung cua bulge LUON di CCW tu a0 -> a1, nen chuan hoa span ve (0, 2pi].
+    span = (a1 - a0) % (2 * math.pi)
+    if span <= 1e-12:
+        span = 2 * math.pi
+    pts = _sample_arc(cx, cy, r, a0, a0 + span, max_seg)
+    if bulge < 0:
+        # bulge am: ezdxf tra ve goc theo chieu p1 -> p0, phai lat lai
+        pts.reverse()
     # ep 2 dau bang dung dinh goc (tranh sai lech 0.1mm o endpoint)
     pts[0]  = _rp(p0[0], p0[1])
     pts[-1] = _rp(p1[0], p1[1])
@@ -726,7 +735,9 @@ def read_legend(dxf_path, hatch_layer="LOAD_HATCH"):
             for xx, tt in band:
                 m = sdll_re.search(tt)
                 if m:
-                    nm = tt[:m.start()].strip(" \t:-\xa0")
+                    # ten = phan TRUOC 'SDL' + phan SAU gia tri LL (vd ten xuong dong
+                    # 'SYNTHETIC TURF ... SDL 2.5 LL 4.0\nSHORT PILE' -> 'SYNTHETIC TURF SHORT PILE')
+                    nm = re.sub(r"\s+", " ", tt[:m.start()] + " " + tt[m.end():]).strip(" \t:-\xa0")
                     if nm:
                         legend[h["col"]] = (nm, float(m.group(1)), float(m.group(2)))
                         name_cols.append(xx)
@@ -766,9 +777,34 @@ def read_legend(dxf_path, hatch_layer="LOAD_HATCH"):
     return legend, base, base_cands
 
 
-def read_slab_edge(dxf_path, refs, edge_layer="SLAB EDGE"):
+def _edge_poly_points(e, max_seg):
+    """Diem cua 1 LWPOLYLINE/POLYLINE bien san, CO chia cung cong (bulge) <= max_seg.
+    Tra ve list (x,y) khong lap dinh dau, hoac None neu khong doc duoc."""
+    etype = e.dxftype()
+    try:
+        if etype == "LWPOLYLINE":
+            verts = [(p[0], p[1], p[4]) for p in e.get_points("xyseb")]  # x,y,start,end,bulge
+            closed = bool(e.closed)
+        elif etype == "POLYLINE":
+            verts = [(v.dxf.location.x, v.dxf.location.y,
+                      getattr(v.dxf, "bulge", 0.0)) for v in e.vertices]
+            closed = bool(e.is_closed)
+        else:
+            return None
+    except Exception:
+        return None
+    if len(verts) < 3:
+        return None
+    pts = _tessellate_polyline(verts, closed, max_seg)
+    if not closed and len(pts) > 1 and _is_closed_ring(pts) and pts[0] == pts[-1]:
+        pts = pts[:-1]          # bien ve ho nhung khep kin -> bo dinh trung
+    return pts
+
+
+def read_slab_edge(dxf_path, refs, edge_layer="SLAB EDGE", max_seg=300.0):
     """Chon polygon bao san (DXF) lam vung tai NEN cho TANG co nhieu vung hatch nhat.
-    refs = list cac tam vung hatch. Tra ve (slab_pts, slab_polygon_shapely | None)."""
+    refs = list cac tam vung hatch. Tra ve (slab_pts, slab_polygon_shapely | None).
+    Cung cong (bulge) duoc chia thanh doan thang <= max_seg."""
     import ezdxf
     doc = ezdxf.readfile(dxf_path)
     msp = doc.modelspace()
@@ -781,9 +817,9 @@ def read_slab_edge(dxf_path, refs, edge_layer="SLAB EDGE"):
     pts_refs = [Point(x, y) for x, y in refs] if Point else []
     cands = []   # (poly_shapely_or_None, pts, area)
     for e in _explode_iter(msp):
-        if e.dxf.layer == edge_layer and e.dxftype() == "LWPOLYLINE":
-            pts = [(p[0], p[1]) for p in e.get_points("xy")]
-            if len(pts) < 3:
+        if e.dxf.layer == edge_layer and e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
+            pts = _edge_poly_points(e, max_seg)
+            if not pts or len(pts) < 3:
                 continue
             poly = None
             if Polygon is not None:
@@ -821,7 +857,9 @@ def read_slab_edge(dxf_path, refs, edge_layer="SLAB EDGE"):
     poly, pts, _a = chosen
     if poly is not None:
         try:
-            p = poly.simplify(1.0)
+            # tol phai RAT nho: simplify(1.0) se xoa sach diem giua cua cung thoai
+            # (doan 300mm tren cung R>=11m co do vong < 1mm) -> cung lai thanh thang.
+            p = poly.simplify(0.05)
             clean = [(x, y) for x, y in list(p.exterior.coords)[:-1]]
             if len(clean) >= 3:
                 return clean, p
@@ -880,15 +918,27 @@ def _conform_zone(zone, ring, tol):
     -> cac zone chung cung cong se trung node. Giu nguyen phan khong gan bien san.
     Chi thay khi duong ring giua 2 dau ~ doan zone (tranh wrap quanh ca slab)."""
     import math
-    m = len(ring); n = len(zone)
+    n = len(zone)
     t2 = tol * tol
 
+    # Luoi o vuong canh = tol: node gan nhat trong ban kinh tol chac chan nam
+    # trong 3x3 o quanh diem -> ket qua y het quet toan bo ring nhung nhanh hon
+    # nhieu (ring dai them rat nhieu sau khi chia cung cong).
+    cell = max(tol, 1e-6)
+    grid = {}
+    for i, p in enumerate(ring):
+        grid.setdefault((int(math.floor(p[0] / cell)),
+                         int(math.floor(p[1] / cell))), []).append(i)
+
     def nidx(v):
+        cx = int(math.floor(v[0] / cell)); cy = int(math.floor(v[1] / cell))
         bi = -1; bd = t2
-        for i in range(m):
-            d = (ring[i][0] - v[0]) ** 2 + (ring[i][1] - v[1]) ** 2
-            if d < bd:
-                bd = d; bi = i
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for i in grid.get((gx, gy), ()):
+                    d = (ring[i][0] - v[0]) ** 2 + (ring[i][1] - v[1]) ** 2
+                    if d < bd:
+                        bd = d; bi = i
         return bi
 
     idx = [nidx(v) for v in zone]
@@ -1561,7 +1611,7 @@ class App(tk.Tk):
                 slab = None
                 if items:
                     cents = [it.centroid() for it in items]
-                    slab, slab_poly = read_slab_edge(path, cents)
+                    slab, slab_poly = read_slab_edge(path, cents, max_seg=aseg)
                     # CHI giu hatch CHONG (overlap) voi slab nay (giu ca zone sat mep);
                     # bo zone tang khac (xa, khong chong). Dung overlap thay vi tam.
                     if slab_poly is not None:
@@ -1587,9 +1637,12 @@ class App(tk.Tk):
                     # Khop bien cong cua zone vao LUOI NODE CHUNG tren bien san
                     # -> cac zone chung cung cong trung node, khit nhau.
                     if slab and do_conform:
-                        conform_zones_to_slab(items, slab, cseg, cseg)
+                        # tol TACH khoi seg: tol = seg/2 de khong hut nham dinh
+                        # nam xa bien san (tol=seg lam bep cung cua zone).
+                        ctol = cseg * 0.5
+                        conform_zones_to_slab(items, slab, cseg, ctol)
                         self._log_safe(f"Conformed curved edges to slab edge "
-                                       f"(shared nodes, seg={cseg:g}mm).")
+                                       f"(shared nodes, seg={cseg:g}mm, tol={ctol:g}mm).")
             except Exception as exc:
                 import traceback
                 self._log_safe(f"[ERROR] {exc}\n{traceback.format_exc()}")
