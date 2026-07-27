@@ -292,7 +292,7 @@ def detect_setdown_legend(doc, fallback=30):
 def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.8,
                              setdown_default=30, setdown_patterns=None):
     """Chia mỗi tấm sàn thành nhiều VÙNG theo nét STEP / SOFFIT STEP, rồi gán
-    bề dày (SLAB_DEPTH) và cao độ TOC cho từng vùng.
+    bề thickness (SLAB_DEPTH) và cao độ TOC cho từng vùng.
 
     Quy ước (đã chốt với người dùng):
       • STEP   = bậc MẶT TRÊN  -> qua STEP đổi TOC.
@@ -311,7 +311,7 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
         from shapely.geometry import Polygon, LineString, Point
         from shapely.ops import unary_union, polygonize
     except Exception:
-        log_fn("  ⚠ shapely chưa cài → bỏ qua auto-detect slab depth", "warning")
+        log_fn("  ⚠ shapely not installed → skipping slab depth auto-detect", "warning")
         return slabs
 
     import math as _m
@@ -432,7 +432,7 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             panel_loops.append(LineString(pts))
 
     # Polygon HỢP của các ranh SLAB_PANEL. Callout bên trong panel THUỘC VỀ panel
-    # (xử lý riêng ở bước carve panel) → KHÔNG được tính vào bề dày vùng NỀN, nếu
+    # (xử lý riêng ở bước carve panel) → KHÔNG được tính vào bề thickness vùng NỀN, nếu
     # không vùng nền lớn sẽ "nuốt" callout của panel và chọn nhầm bề dày.
     panel_area = None
     if panel_loops:
@@ -493,7 +493,7 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             depth_pts.append((v, Point(tp)))
 
     if not depth_pts:
-        log_fn("  ⚠ Không thấy callout SLAB_DEPTH → bỏ qua auto-detect", "warning")
+        log_fn("  ⚠ No SLAB_DEPTH callout found → skipping auto-detect", "warning")
         return slabs
 
     # ── Cao độ: S.F.L tuyệt đối ("+119.350") và bước nhảy (số thường) ──
@@ -562,7 +562,7 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             dd = abs(a1 - a2) % _m.pi
             return dd < _m.radians(12) or (_m.pi - dd) < _m.radians(12)
 
-        def foot(p, a, b):                  # chân vuông góc của p trên đoạn a-b
+        def foot(p, a, b):                  # chân vuông angle của p trên đoạn a-b
             dx, dy = b[0]-a[0], b[1]-a[1]
             L2 = dx*dx + dy*dy
             if L2 < 1e-9:
@@ -674,21 +674,21 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             return pick, len(cnt)
 
         from collections import Counter as _Ctr
-        # Bề dày vùng NỀN: bỏ callout nằm trong SLAB_PANEL (thuộc về panel, carve sau)
+        # Bề thickness vùng NỀN: bỏ callout nằm trong SLAB_PANEL (thuộc về panel, carve sau)
         if panel_area is not None:
             base_depth_pts = [(v, p) for v, p in depth_pts if not panel_area.contains(p)]
         else:
             base_depth_pts = depth_pts
         glob_depth = _Ctr(v for v, _ in base_depth_pts)
 
-        # Bề dày từng vùng
+        # Bề thickness từng vùng
         thick = [None]*n
         for i in range(n):
             dv, nd = near_val(base_depth_pts, regions[i], cent[i], glob_depth)
             thick[i] = dv
             if dv is not None and nd > 1:
-                log_fn(f"  ⚠ Vùng sàn #{region_no+i+1} có nhiều giá trị bề dày → "
-                       f"chọn {dv}mm (phổ biến nhất), KIỂM TRA THỦ CÔNG", "warning")
+                log_fn(f"  ⚠ Slab region #{region_no+i+1} has multiple thickness values → "
+                       f"using {dv}mm (most common), CHECK MANUALLY", "warning")
 
         # Phân loại biên: SOFFIT (cùng TOC) / STEP (khác TOC)
         soffadj = [[] for _ in range(n)]
@@ -756,13 +756,13 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
                 if sv is not None and toc[i] is not None:
                     expect = int(round((sv - datum_sfl)*1000))
                     if toc[i] != expect:
-                        log_fn(f"  ⚠ Vùng #{region_no+i+1}: S.F.L→TOC={expect} nhưng "
-                               f"step-jump→{toc[i]} — kiểm tra chéo", "warning")
+                        log_fn(f"  ⚠ Region #{region_no+i+1}: S.F.L→TOC={expect} but "
+                               f"step-jump→{toc[i]} — cross-check", "warning")
         for li, hj, val in jumps:
             if toc[li] is not None and toc[hj] is not None \
                     and abs((toc[hj]-toc[li]) - val) > 1:
-                log_fn(f"  ⚠ Bước nhảy {val}mm không khớp cao độ tính được "
-                       f"({toc[hj]-toc[li]}mm) — kiểm tra", "warning")
+                log_fn(f"  ⚠ Step jump {val}mm does not match computed level "
+                       f"({toc[hj]-toc[li]}mm) — check", "warning")
 
         # Kế thừa khi thiếu
         fulladj = [[] for _ in range(n)]
@@ -775,11 +775,11 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             if thick[i] is None:
                 inh = next((thick[j] for j in fulladj[i] if thick[j] is not None), None)
                 thick[i] = inh if inh is not None else base_t
-                log_fn(f"  ⚠ Vùng sàn #{region_no+i+1} thiếu bề dày → "
-                       f"{'kế thừa' if inh else 'mặc định'} {thick[i]}mm", "warning")
+                log_fn(f"  ⚠ Slab region #{region_no+i+1} has no thickness → "
+                       f"{'inherited' if inh else 'default'} {thick[i]}mm", "warning")
             if toc[i] is None:
                 toc[i] = base_toc
-                log_fn(f"  ⚠ Vùng sàn #{region_no+i+1} thiếu cao độ → TOC={base_toc}mm",
+                log_fn(f"  ⚠ Slab region #{region_no+i+1} has no level → TOC={base_toc}mm",
                        "warning")
 
         # Priority theo độ LỒNG: vùng nằm TRONG vùng khác (đảo soffit/step kín).
@@ -802,13 +802,13 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             out_slabs.append({"pts": ring, "thickness": thick[i],
                               "toc": toc[i], "priority": prio[i]})
             if n > 1:
-                log_fn(f"  ✓ Vùng sàn #{region_no+i+1}: {g.area:.1f} m² → "
-                       f"dày {thick[i]}mm, TOC {toc[i]:+d}mm, Priority={prio[i]}",
+                log_fn(f"  ✓ Slab region #{region_no+i+1}: {g.area:.1f} m² → "
+                       f"thickness {thick[i]}mm, TOC {toc[i]:+d}mm, Priority={prio[i]}",
                        "success")
         region_no += n
 
     # ── (2)+(3) Leader-circle authoritative: TỰ KHÉP drop panel hoặc CẢNH BÁO ──
-    # Khi callout có leader→circle nhưng giá trị KHÁC bề dày vùng nền chứa nó
+    # Khi callout có leader→circle nhưng giá trị KHÁC bề thickness vùng nền chứa nó
     # (drop panel chưa tách): thử khép panel từ nét step/soffit gần đó (nới cục bộ).
     # Khép được → tạo panel + cắt vùng nền; không khép được → cảnh báo đúng toạ độ.
     def _extend_ls(ls, d):
@@ -857,21 +857,21 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             out_slabs.append({"pts": list(carved.exterior.coords)[:-1],
                               "thickness": v, "toc": ptoc,
                               "priority": base.get("priority", 1)})
-            log_fn(f"  ✓ Auto-khép drop panel {v}mm quanh leader ({P.x:.1f},{P.y:.1f}) "
+            log_fn(f"  ✓ Auto-closed drop panel {v}mm quanh leader ({P.x:.1f},{P.y:.1f}) "
                    f"— {carved.area:.1f} m²", "success")
         else:
-            log_fn(f"  ⚠ Drop panel {v}mm tại ({P.x:.1f},{P.y:.1f}) KHÔNG tự khép được "
-                   f"(ranh hở) → vẽ STEP/SOFFIT khép HOẶC SLAB_PANEL tại đó", "warning")
+            log_fn(f"  ⚠ Drop panel {v}mm at ({P.x:.1f},{P.y:.1f}) could NOT be auto-closed "
+                   f"(open boundary) → draw a closed STEP/SOFFIT OR SLAB_PANEL there", "warning")
 
     # ── PANEL: ranh KÍN do người vẽ chỉ định (authoritative) → THAY THẾ vùng dưới ──
     # Cắt BỎ phần vùng nền nằm dưới panel (xoá trùng), rồi thay bằng đúng vùng panel.
-    # Bề dày lấy từ callout SLAB_DEPTH bên trong panel; TOC kế thừa vùng bên dưới.
+    # Bề thickness lấy từ callout SLAB_DEPTH bên trong panel; TOC inherited vùng bên dưới.
     if panel_loops:
         faces = [g for g in polygonize(unary_union(panel_loops)) if g.area > 0.05]
         if faces:
             panel_union = unary_union(faces)
             base_def_t0 = (slabs[0].get("thickness", 200) if slabs else 200)
-            # 1) Lưu vùng nền (để kế thừa TOC) rồi CẮT BỎ phần dưới panel
+            # 1) Lưu vùng nền (để inherited TOC) rồi CẮT BỎ phần dưới panel
             old = out_slabs
             out_slabs = []
             for sx in old:
@@ -898,7 +898,7 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
                         if old else None
                 upr  = under["priority"] if under else 1
                 # TOC: ưu tiên S.F.L NẰM TRONG panel (panel có cao độ riêng);
-                # không có thì kế thừa vùng nền bên dưới.
+                # không có thì inherited vùng nền bên dưới.
                 sv, _ = near_val(sfl_pts, face, c)
                 if sv is not None and datum_sfl is not None:
                     ptoc = int(round((sv - datum_sfl) * 1000))
@@ -908,12 +908,12 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
                                   "thickness": dv if dv is not None else base_def_t0,
                                   "toc": ptoc, "priority": upr})
                 npn += 1
-            log_fn(f"  Panel (ranh kín SLAB_PANEL): {npn} vùng — THAY THẾ vùng nền "
-                   f"dưới panel (xoá trùng), bề dày theo callout", "info")
+            log_fn(f"  Panel (closed SLAB_PANEL boundary): {npn} regions — REPLACING the base regions "
+                   f"under the panel (overlap removed), thickness from callout", "info")
 
     # ── SETDOWN: vùng HẠ cao độ cục bộ (TOC = sàn dưới nó − giá trị setdown) ──
     # NHIỀU loại setdown: mỗi vùng lấy giá trị theo PATTERN hatch phủ lên nó
-    # (map pattern→mm từ legend, vd SQDOTS=30 CROSS=50). Không khớp → mặc định.
+    # (map pattern→mm từ legend, vd SQDOTS=30 CROSS=50). Không khớp → default.
     sd_layer = layers.get("setdown", "SETDOWN")
     p2v = {str(k).upper(): v for k, v in (setdown_patterns or {}).items()}
 
@@ -996,7 +996,7 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
                 ring = list(piece.exterior.coords)[:-1]
                 out_slabs.append({
                     "pts": ring,
-                    "thickness": max(50, base_t - sdv),  # hạ đáy giữ → dày −setdown
+                    "thickness": max(50, base_t - sdv),  # hạ đáy giữ → thickness −setdown
                     "toc": base_toc - sdv,
                     "priority": base_pr + 1})
                 cnt += 1
@@ -1022,8 +1022,8 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
             if not remaining.is_empty and remaining.area >= 0.01:   # phần ngoài mọi sàn
                 nsd += _emit(remaining, base_def_t, 0, 1, sdv)
         _vs = ", ".join(f"{v}mm" for v in sorted(used_vals)) or f"{setdown_default}mm"
-        log_fn(f"  Setdown: {nsd} mảnh — dày & TOC −theo vùng ({_vs}; mặc định "
-               f"{setdown_default}mm), priority cao hơn sàn dưới", "info")
+        log_fn(f"  Setdown: {nsd} pieces — thickness & TOC −per region ({_vs}; default "
+               f"{setdown_default}mm), higher priority than the slab below", "info")
 
     return out_slabs
 
@@ -1250,7 +1250,7 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
         if not any(abs(verts[i][2]) > 1e-6 for i in range(cnt)):
             return None   # không cong → để path cũ xử lý
 
-        # 1) Làm phẳng outline (cả cạnh thẳng & cung) thành điểm dày ~ min_seg/4
+        # 1) Làm phẳng outline (cả edges thẳng & cung) thành điểm thickness ~ min_seg/4
         fine = max(0.03, min_seg / 4.0)
         FP = []
         for i in range(cnt):
@@ -1279,7 +1279,7 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
         if M < 6:
             return None
 
-        # 2) Ghép điểm đối diện (cách ~nửa vòng) → bề dày + nhãn "đang trên mặt vách"
+        # 2) Ghép điểm đối diện (cách ~nửa vòng) → bề thickness + nhãn "đang trên mặt vách"
         lo, hi = int(M * 0.15), int(M * 0.85)
         opp = [0] * M; ds = [0.0] * M
         for i in range(M):
@@ -1290,7 +1290,7 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
                 if d < best:
                     best = d; bj = j
             opp[i] = bj; ds[i] = best
-        sd = sorted(ds); thick = sd[len(sd) // 2]      # bề dày ≈ trung vị khoảng cách đối diện
+        sd = sorted(ds); thick = sd[len(sd) // 2]      # bề thickness ≈ trung vị khoảng cách đối diện
         if thick < 1e-6:
             return None
         marked = [0.55 * thick <= ds[i] <= 1.6 * thick for i in range(M)]
@@ -1388,9 +1388,9 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
         # Kéo dài 2 đầu medial tới ĐÚNG mút vách.
         # Phép ghép điểm đối diện (offset 15%-85% chu vi) KHÔNG bắt được cặp mặt
         # ngang qua end-cap ở đầu tự do -> tim bị CẮT CỤT ~0.075*chu_vi mỗi đầu
-        # (vd vách L này mất ~1.6m mỗi đầu). Snap đầu tim vào GIỮA cạnh end-cap.
+        # (vd vách L này mất ~1.6m mỗi đầu). Snap đầu tim vào GIỮA edges end-cap.
         if len(cleaned) >= 2:
-            # cạnh outline dài ≈ bề dày = end-cap (mặt bịt đầu nối 2 mặt vách)
+            # edges outline dài ≈ bề thickness = end-cap (mặt bịt đầu nối 2 mặt vách)
             caps = []
             for i in range(cnt):
                 cx1, cy1, _bb = verts[i]
@@ -1668,7 +1668,7 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
             """Tim của 2 đoạn song song.
             Tim NẰM GIỮA 2 mặt (về pháp tuyến) và TRẢI HẾT phần chung+riêng của
             2 mặt (UNION theo trục dọc). Tránh cắt cụt khi 1 mặt bị NGẮT bởi vách
-            vuông góc tại T-junction: mặt 'xuyên' còn nguyên -> tim phải dài hết
+            vuông angle tại T-junction: mặt 'xuyên' còn nguyên -> tim phải dài hết
             theo mặt dài, không bị kéo về theo mặt ngắn."""
             dx, dy = a2[0]-a1[0], a2[1]-a1[1]
             L = _m.hypot(dx, dy)
@@ -1998,7 +1998,7 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
 
             L_orig = _m.hypot(p2[0]-p1[0], p2[1]-p1[1])
             for v1, v2, vth in vert_walls:
-                # CHỈ snap khe NHỎ = mối nối thật (~nửa bề dày vách dọc), KHÔNG
+                # CHỈ snap khe NHỎ = mối nối thật (~nửa bề thickness vách dọc), KHÔNG
                 # kéo đầu vách qua LỖ CỬA lớn -> tránh "kéo thừa ra ngoài".
                 cap = max(0.25, (vth / 2 + 0.10) if vth else 0.0)
                 snp = snap_pt_onto_seg(p1, v1, v2, cap)
@@ -2163,7 +2163,7 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
         log_fn(f"  Curved walls: added {len(data['walls_curved'])} centerline "
                f"segments (no merge/snap)", "info")
 
-    # ── Tự dò bề dày + cao độ sàn theo STEP / SOFFIT STEP ──────
+    # ── Tự dò bề thickness + cao độ sàn theo STEP / SOFFIT STEP ──────
     if config.get("detect_slab_depth") and data["slabs"]:
         before = len(data["slabs"])
         log_fn("\n  → Detect slab depth & TOC by STEP / SOFFIT STEP...", "info")
@@ -2171,7 +2171,7 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
         sd_val, sd_pats = detect_setdown_legend(doc, config.get("setdown_default", 30))
         if sd_pats:
             _pm = ", ".join(f"{k}={v}mm" for k, v in sd_pats.items())
-            log_fn(f"  Setdown legend: mặc định {sd_val}mm; theo pattern → {_pm}", "info")
+            log_fn(f"  Setdown legend: default {sd_val}mm; by pattern → {_pm}", "info")
         else:
             log_fn(f"  Setdown value (legend): {sd_val}mm", "info")
         data["slabs"] = subdivide_slabs_by_depth(
@@ -2847,7 +2847,7 @@ class App(tk.Tk):
         self.configure(bg=BG_DARK)
         self.minsize(800, 620)
 
-        # Layer assignments (mặc định rỗng)
+        # Layer assignments (default rỗng)
         self._layer_map = {"slabs": [], "columns": "", "walls": "", "openings": ""}
         self._dxf_layers: list = []
 
@@ -3109,7 +3109,7 @@ class App(tk.Tk):
         self.v_sseg = self._spin_row(f, "Curved slab edge seg (m)", 3, 0.20, 5.00, 0.10, 0.80)
         self.v_wseg = self._spin_row(f, "Curved wall seg (m)",     4, 0.20, 5.00, 0.10, 0.80)
 
-        # Tự dò bề dày + cao độ sàn theo nét STEP / SOFFIT STEP + SLAB_DEPTH + S.F.L
+        # Tự dò bề thickness + cao độ sàn theo nét STEP / SOFFIT STEP + SLAB_DEPTH + S.F.L
         self.v_detect_depth = tk.BooleanVar(value=True)
         tk.Checkbutton(
             f, text="Auto-detect slab depth & TOC (STEP / SOFFIT STEP)",
@@ -3169,7 +3169,7 @@ class App(tk.Tk):
             msg = f"⚠ {err}" if err else "⚠ Could not read layers"
             self._layer_status.config(text=msg[:80], fg=WARNING)
 
-    # Gán layer mặc định theo tên chuẩn của PTX sau khi load DXF
+    # Gán layer default theo tên chuẩn của PTX sau khi load DXF
     DEFAULT_LAYERS = {
         "slabs":    "SLAB EDGE",
         "columns":  "CO UNDER",
@@ -3286,7 +3286,7 @@ class App(tk.Tk):
             "unit_scale":   0.001,   # DXF đơn vị mm
             "slab_thick":   0.20,    # fallback, thickness sàn đặt theo layer
             "col_height":   self.v_colh.get(),
-            "wall_thick":   0.20,    # mặc định 200mm
+            "wall_thick":   0.20,    # default 200mm
             "mesh_size":    self.v_mesh.get(),
             "opening_seg":  self.v_oseg.get(),   # edges tối thiểu khi xấp xỉ lỗ tròn
             "slab_seg":     self.v_sseg.get(),   # edges tối thiểu khi làm phẳng biên sàn cong
@@ -3301,7 +3301,7 @@ class App(tk.Tk):
                 "setdown": "SETDOWN",
                 "panel":   "SLAB_PANEL",
             },
-            "setdown_default": 30,            # mm hạ TOC mặc định (SETDOWN U.N.O)
+            "setdown_default": 30,            # mm hạ TOC default (SETDOWN U.N.O)
         }
 
         self._clear_log()
@@ -3335,7 +3335,7 @@ class App(tk.Tk):
         self._cancel.set()
         self.btn_stop.config(state="disabled")
         self.status_lbl.config(text="Stopping…", fg=WARNING)
-        self._log("\n⏹ Stop requested — sẽ dừng ở checkpoint an toàn kế tiếp…",
+        self._log("\n⏹ Stop requested — will stop at the next safe checkpoint…",
                   "warning")
 
     def _done(self, result):

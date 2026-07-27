@@ -1001,7 +1001,7 @@ def conform_zones_to_slab(items, slab_pts, seg, tol):
 def _hatch_color_key(e):
     """Khoa mau de match legend. Uu tien true_color (RGB) vi nhieu hatch dung RGB
     override: vd BIN va TERRACE cung ACI=133 nhung khac RGB -> phai tach theo RGB.
-    Khong co RGB -> dung ACI index."""
+    Khong co RGB -> using ACI index."""
     try:
         tc = e.dxf.get("true_color", None)
     except Exception:
@@ -1147,7 +1147,7 @@ class App(tk.Tk):
         self.align_mode = tk.StringVar(value="corner")  # corner | center
         self.subtract_base = tk.BooleanVar(value=True)  # tru tai nen khi gan hatch load
         # Conform TAT mac dinh: tessellation cung cong da tu cho node chung tren cung
-        # chung giua 2 vung (vi cung GIONG HET trong DXF). Conform chi gay meo cung canh
+        # chung giua 2 regions (vi cung GIONG HET trong DXF). Conform chi gay meo cung canh
         # thang (snap vao bien san lech -> RAM tu choi). Bat khi that su can.
         self.conform_var = tk.BooleanVar(value=False)   # khop bien cong zone vao bien san
         self.hatch_layer = tk.StringVar(value="LOAD_HATCH")  # layer chua hatch tai
@@ -1891,7 +1891,7 @@ class App(tk.Tk):
             self._log("  No closed boundary found near the click.")
             return
         idx = (max((it.idx for it in self.area_items), default=-1)) + 1
-        item = AreaItem(idx, list(best), "DUONG_BAO")
+        item = AreaItem(idx, list(best), "BOUNDARY")
         self.area_items.append(item)
         self.context_lines.remove(best)
         # tat che do, chon luon vung moi

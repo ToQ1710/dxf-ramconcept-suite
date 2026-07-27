@@ -7,6 +7,53 @@ Chay:  python translate_to_en.py
 """
 import io
 
+# ----- MESH dot 2 : phai chay TRUOC bang MESH -----
+# QUAN TRONG: cac fragment NGAN trong MESH (vd "dày " -> "thickness ") se cat nat
+# chuoi dai neu chay truoc ("bề dày → " bien thanh "bề thickness → " roi khong con
+# khop). Nen moi chuoi dai phai dat o bang nay va apply() goi no dau tien.
+MESH2 = [
+    ("  ⚠ shapely chưa cài → bỏ qua auto-detect slab depth",
+     "  ⚠ shapely not installed → skipping slab depth auto-detect"),
+    ("  ⚠ Không thấy callout SLAB_DEPTH → bỏ qua auto-detect",
+     "  ⚠ No SLAB_DEPTH callout found → skipping auto-detect"),
+    (" có nhiều giá trị bề dày → \"", " has multiple thickness values → \""),
+    ("chọn {dv}mm (phổ biến nhất), KIỂM TRA THỦ CÔNG",
+     "using {dv}mm (most common), CHECK MANUALLY"),
+    # 4 chuoi duoi day bi CAT QUA 2 DONG NGUON (f-string noi dong) nen phai khop
+    # theo dung text tung dong, khong khop duoc chuoi logic da noi.
+    (" nhưng \"", " but \""),                       # dong 759, cuoi literal
+    ("step-jump→{toc[i]} — kiểm tra chéo", "step-jump→{toc[i]} — cross-check"),
+    ("  ⚠ Bước nhảy ", "  ⚠ Step jump "),
+    ("mm không khớp cao độ tính được \"",
+     "mm does not match computed level \""),
+    ("mm) — kiểm tra\"", "mm) — check\""),
+    (" thiếu bề dày → ", " has no thickness → "),
+    ("kế thừa", "inherited"),
+    (" thiếu cao độ → TOC=", " has no level → TOC="),
+    (" m² → dày ", " m² → thickness "),
+    ("  ✓ Auto-khép drop panel ", "  ✓ Auto-closed drop panel "),
+    ("KHÔNG tự khép được \"", "could NOT be auto-closed \""),
+    ("(ranh hở) → vẽ STEP/SOFFIT khép HOẶC SLAB_PANEL tại đó",
+     "(open boundary) → draw a closed STEP/SOFFIT OR SLAB_PANEL there"),
+    ("mm tại (", "mm at ("),
+    ("  Panel (ranh kín SLAB_PANEL): ", "  Panel (closed SLAB_PANEL boundary): "),
+    (" vùng — THAY THẾ vùng nền \"", " regions — REPLACING the base regions \""),
+    ("dưới panel (xoá trùng), bề dày theo callout",
+     "under the panel (overlap removed), thickness from callout"),
+    (" mảnh — dày & TOC −theo vùng (", " pieces — thickness & TOC −per region ("),
+    ("mm), priority cao hơn sàn dưới", "mm), higher priority than the slab below"),
+    ("  Setdown legend: mặc định ", "  Setdown legend: default "),
+    ("mm; theo pattern → ", "mm; by pattern → "),
+    ("⏹ Stop requested — sẽ dừng ở checkpoint an toàn kế tiếp…",
+     "⏹ Stop requested — will stop at the next safe checkpoint…"),
+    # dat SAU cac chuoi dai chua no ("; mặc định ", "mặc định {..}mm")
+    ("; mặc định ", "; default "),
+    ("mặc định", "default"),
+    ("  ⚠ Vùng sàn #", "  ⚠ Slab region #"),
+    ("  ✓ Vùng sàn #", "  ✓ Slab region #"),
+    ("  ⚠ Vùng #", "  ⚠ Region #"),
+]
+
 # ----- MESH (dxf_ramconcept_gui_v13.py) : tieng Viet co dau -----
 MESH = [
     ("Chưa cài ezdxf.", "ezdxf is not installed."),
@@ -250,10 +297,16 @@ AREA = [
     ("Goc", "Corner"),
     ("Tam", "Center"),
     ("Fit view", "Fit view"),
+    # nhan pseudo-layer hien tren UI "Region #N (layer: ...)"
+    ("\"DUONG_BAO\"", "\"BOUNDARY\""),
     # generic [LOI] / Loi cuoi cung
     ("[LOI] ", "[ERROR] "),
     ("\"Loi\"", "\"Error\""),
 ]
+
+# ----- POINT/LINE LOAD (dxf_pointline_load.py) -----
+# UI cua tool nay da tieng Anh san; giu bang rong de lan sau bo sung.
+PLOAD = []
 
 # ----- LAUNCHER -----
 LAUNCH = [
@@ -264,17 +317,24 @@ LAUNCH = [
 
 
 def apply(path, repls):
+    """Thay the fragment; IDEMPOTENT - chay lai nhieu lan van cho ket qua nhu nhau
+    (fragment da dich khong con khop nen bi bo qua)."""
     with io.open(path, "r", encoding="utf-8") as f:
         text = f.read()
+    n = 0
     for old, new in repls:
-        text = text.replace(old, new)
+        c = text.count(old)
+        if c:
+            text = text.replace(old, new)
+            n += c
     with io.open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
-    print("translated:", path)
+    print(f"translated: {path}  ({n} thay the)")
 
 
 if __name__ == "__main__":
-    apply("dxf_ramconcept_gui_v13.py", MESH)
+    apply("dxf_ramconcept_gui_v13.py", MESH2 + MESH)   # MESH2 TRUOC: xem chu thich
     apply("dxf_to_ramconcept.py", AREA)
+    apply("dxf_pointline_load.py", PLOAD)
     apply("launcher.py", LAUNCH)
     print("DONE")

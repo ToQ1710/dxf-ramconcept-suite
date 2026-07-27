@@ -114,12 +114,16 @@ field controls how finely curved slab edges are flattened.
    `SI Dead Loading` (SDL) and `Live (Reducible) Loading` (LL) layers and the
    `.cpt` is saved.
 
+> **Note:** this file is kept for reference. The maintained English README is
+> [`README.md`](README.md).
+
 ### Region-geometry options
 - **Arc segment ≤ (mm)** — the general subdivision step for Read DXF / the
   conform grid (default **800**).
-- **Curve seg ≤ (mm)** — a separate step for **curved arcs** in hatch loads
-  (default **300**, **never smaller than 300 mm**). Arcs are split into short
-  straight segments so the imported region keeps the exact drawing shape.
+- **Curve seg ≤ (mm)** — the step for **curved arcs** — hatch load regions *and*
+  the SLAB EDGE outline (default **300**, **never smaller than 300 mm**). Arcs
+  are split into short straight segments so the imported region keeps the exact
+  drawing shape.
 - Two regions that **share a curved edge** end up with **matching nodes on the
   curve** (the arcs are identical in the DXF, so tessellating at the same step
   produces the same points).
