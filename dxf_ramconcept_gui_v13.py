@@ -12,6 +12,14 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext
 from datetime import datetime
 
+# RAM Concept 2023 API path (giong dxf_to_ramconcept.py / dxf_pointline_load.py).
+# Module 'ram_concept' nam trong thu muc cai RAM Concept, KHONG co trong sys.path
+# cua Python/exe -> phai them thu cong, neu khong STEP 2 bao
+# "No module named 'ram_concept'".
+RAM_API_PATH = r"C:\Program Files\Bentley\Engineering\RAM Concept\RAM Concept 2023\python"
+if RAM_API_PATH not in sys.path:
+    sys.path.insert(0, RAM_API_PATH)
+
 
 class ConversionCancelled(Exception):
     """Raised khi người dùng bấm STOP để dừng việc dựng model/mesh."""

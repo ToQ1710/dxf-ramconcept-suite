@@ -12,6 +12,13 @@ tmp_ret = collect_all('ezdxf')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('shapely')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+# 'requests' KHONG duoc import truc tiep trong code nay nen PyInstaller khong tu
+# thay: no la dependency cua ram_concept.concept (setup.py cua Bentley ghi
+# install_requires=["requests>=2.23"]). ram_concept duoc nap luc chay tu
+# RAM_API_PATH nen khong nam trong pham vi quet cua Analysis -> phai khai bao tay,
+# neu khong exe bao "No module named 'requests'" ngay sau khi qua duoc ram_concept.
+tmp_ret = collect_all('requests')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
