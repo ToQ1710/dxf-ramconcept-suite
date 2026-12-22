@@ -2204,16 +2204,29 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
     log_fn("  ✓ API ready", "success")
 
     log_fn("\nSTEP 3 — CREATE MODEL", "title")
+    # start_concept TACH RIENG (giong dxf_to_ramconcept / dxf_pointline_load): neu no
+    # loi thi 'concept' chua duoc gan, cac except ben duoi goi hasattr(concept, ...)
+    # se sinh UnboundLocalError che mat loi that (vd Licensing Failure).
     try:
         concept = Concept.start_concept(headless=True)
+    except Exception as e:
+        log_fn(f"[ERROR] Could not start RAM Concept: {e}", "error")
+        if "licens" in str(e).lower():
+            log_fn("  → RAM Concept could not get a license. Open RAM Concept "
+                   "normally once and make sure you are signed in to Bentley "
+                   "(CONNECTION Client) with a valid license, then retry.", "warning")
+        return False
+    try:
         if cpt_template and os.path.isfile(cpt_template):
             log_fn(f"  Open template: {cpt_template}", "info")
             model = concept.open_file(cpt_template)
         else:
             log_fn("  Create new model", "info")
             model = concept.new_model()
-            model.design_code    = DesignCode.ACI318_14_METRIC
-            model.structure_type = StructureType.TWO_WAY_SLAB
+            # API that: setup_new_model(code, structure) ngay sau new_model()
+            # (giong examples/walkthrough/main.py cua Bentley). Model KHONG co
+            # thuoc tinh design_code/structure_type de gan truc tiep.
+            model.setup_new_model(DesignCode.ACI318_14SI, StructureType.ELEVATED)
 
         # ── Lấy cad_manager (đã xác nhận từ debug log) ────────
         cad = model.cad_manager

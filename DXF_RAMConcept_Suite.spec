@@ -30,7 +30,10 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['PIL', 'pandas', 'matplotlib', 'scipy', 'pytest', 'IPython', 'notebook'],
+    # pymupdf/fitz: backend PDF tuy chon cua ezdxf (ezdxf.addons.drawing.pymupdf);
+    # collect_all('ezdxf') keo vao neu may co cai pymupdf (+18MB). Tool khong xuat PDF.
+    excludes=['PIL', 'pandas', 'matplotlib', 'scipy', 'pytest', 'IPython', 'notebook',
+              'pymupdf', 'fitz'],
     noarchive=False,
     optimize=1,
 )
