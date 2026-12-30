@@ -193,6 +193,60 @@ def _clean_polygon(pts, dup_tol=0.002, col_tol=0.001):
     return out if len(out) >= 3 else None
 
 
+def _point_in_any(polys, x, y):
+    """(x, y) có nằm trong đa giác nào của polys không (ray casting)."""
+    for pts in polys:
+        inside = False
+        for i in range(len(pts)):
+            (x1, y1), (x2, y2) = pts[i-1], pts[i]
+            if (y1 > y) != (y2 > y) and x < (x2-x1)*(y-y1)/(y2-y1) + x1:
+                inside = not inside
+        if inside:
+            return True
+    return False
+
+
+def _cut_walls_at_openings(walls, openings, log_fn, edge_tol=0.02):
+    """Bỏ phần TIM VÁCH nằm trong lỗ mở (lỗ mở thì không thể có support).
+
+    Trường hợp chính: lõi vẽ bằng 2 vòng (mặt ngoài + mặt trong). 2 mặt đối diện của
+    chính cái lỗ bị ghép cặp thành 1 'vách' dày bằng bề rộng lỗ. Tim vách thật nằm
+    ngoài mép lỗ nên không bị đụng tới. edge_tol: tim chạy sát mép lỗ vẫn được giữ.
+    walls: (p1, p2[, thick_m]); phần còn lại ngắn hơn bề dày vách = mẩu vụn → bỏ."""
+    try:
+        from shapely.geometry import LineString, Polygon
+        from shapely.ops import unary_union
+    except Exception:
+        log_fn("  ⚠ shapely not installed → walls inside openings are not removed", "warning")
+        return walls
+    holes = []
+    for o in openings:
+        if len(o) >= 3:
+            h = Polygon(o).buffer(0).buffer(-edge_tol)
+            if not h.is_empty:
+                holes.append(h)
+    if not holes:
+        return walls
+    void = unary_union(holes)
+    out = []
+    for w in walls:
+        ln = LineString([w[0], w[1]])
+        if ln.length < 1e-9 or ln.intersection(void).length <= edge_tol:
+            out.append(w)
+            continue
+        thick = w[2] if len(w) > 2 and w[2] else 0.2
+        rest = ln.difference(void)
+        kept = [g for g in getattr(rest, "geoms", [rest])
+                if not g.is_empty and g.length > max(thick, 0.05)]
+        for g in kept:
+            out.append((g.coords[0], g.coords[-1]) + tuple(w[2:]))
+        mx, my = (w[0][0]+w[1][0])/2, (w[0][1]+w[1][1])/2
+        log_fn(f"  ⚠ Wall @ ({mx:.2f},{my:.2f}) t={thick*1000:.0f}mm runs inside an opening → "
+               f"{'trimmed at the opening edge' if kept else 'removed (no support in a void)'}",
+               "warning")
+    return out
+
+
 def detect_setdown_value(doc, fallback=30):
     """Đọc giá trị setdown từ legend 'SETDOWN <n>mm U.N.O' trong BẤT KỲ layout
     (model + paper). Legend thường là MTEXT có mã màu, vd 'SETDOWN {\\C80;40mm} U.N.O'.
@@ -481,12 +535,37 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
     depth_pts = []
     circle_callouts = []                  # (value, Point) chỉ những callout CÓ leader→circle
     used = set()
+
+    def _stray_leader(c):
+        """Leader vẽ NHẦM LAYER (vd LOAD_LINE): nét bất kỳ có 1 đầu chạm circle và
+        đầu kia sát 1 text SLAB_DEPTH. Chỉ dùng khi layer depth không có leader."""
+        for e in msp.query("LINE LWPOLYLINE LEADER"):
+            et = e.dxftype()
+            if et == "LINE":
+                a, b = e.dxf.start, e.dxf.end
+            elif et == "LEADER":
+                if len(e.vertices) < 2:
+                    continue
+                a, b = e.vertices[0], e.vertices[-1]
+            else:
+                if getattr(e, "is_closed", False) or len(e) < 2:
+                    continue
+                a, b = e[0], e[-1]
+            a = (a[0]*s, a[1]*s); b = (b[0]*s, b[1]*s)
+            if _d(b, c) < _d(a, c):
+                a, b = b, a
+            if _d(a, c) <= 0.12 and any(_d(tp, b) <= 0.6 for _, tp in dtexts):
+                return (a, b)
+        return None
+
     for c in circles:
         leader = None
         for sg in segs:                  # leader = đoạn có 1 đầu CHẠM circle
             if _d(sg[0], c) <= 0.12 or _d(sg[1], c) <= 0.12:
                 leader = sg
                 break
+        if leader is None:
+            leader = _stray_leader(c)
         if leader is None:
             continue
         far = leader[1] if _d(leader[0], c) <= _d(leader[1], c) else leader[0]
@@ -541,6 +620,25 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
                 L = _m.hypot(x1-x0, y1-y0) or 1.0
                 pts[idx] = (x0 - (x1-x0)/L*ext, y0 - (y1-y0)/L*ext)
         return LineString(pts)
+
+    def _node_boundary(boundary, cuts):
+        """CHÈN đầu nét cắt (đã chiếu lên biên) thành ĐỈNH của biên.
+        interpolate(project()) trả về điểm lệch biên ~1e-15 m nên unary_union không
+        thấy giao nhau → polygonize không khép → mất cả vùng. Chung đỉnh thì chắc khép."""
+        ends = {c.coords[k] for c in cuts for k in (0, -1)}
+        out = []
+        for ln in getattr(boundary, "geoms", [boundary]):
+            cs = list(ln.coords)
+            for e in ends:
+                pe = Point(e)
+                if e in cs or ln.distance(pe) > 1e-6:
+                    continue
+                k = min(range(len(cs)-1),
+                        key=lambda i: LineString(cs[i:i+2]).distance(pe)
+                        if cs[i] != cs[i+1] else 9e9)
+                cs.insert(k+1, e)
+            out.append(LineString(cs))
+        return out
 
     def _band_connectors(rstep, rsoff, boundary, near_pts=None, band_max=1.2):
         """Khép dải drop panel giữa ĐOẠN nét STEP và ĐOẠN nét SOFFIT song song
@@ -650,7 +748,7 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
         cut = [snap_ends(l, poly.boundary) for l in rstep + rsoff]
         cut += _band_connectors(rstep, rsoff, poly.boundary, circles)  # khép dải quanh circle
         if cut:
-            merged = unary_union([poly.boundary] + cut)
+            merged = unary_union(_node_boundary(poly.boundary, cut) + cut)
             regions = [g for g in polygonize(merged)
                        if poly.buffer(-0.005).contains(g.representative_point())]
         else:
@@ -779,8 +877,44 @@ def subdivide_slabs_by_depth(slabs, msp, unit_scale, layers, log_fn, slab_seg=0.
                 sh = regions[i].boundary.intersection(regions[j].boundary)
                 if not sh.is_empty and sh.length >= 0.05:
                     fulladj[i].append(j); fulladj[j].append(i)
+        known = list(thick)                # chỉ bề dày ĐỌC TỪ CALLOUT
+
+        def _shared(i, j):
+            return regions[i].boundary.intersection(regions[j].boundary).length
+
+        def _infer_thick(i):
+            """Vùng KHÔNG callout → (bề dày, lý do) theo ý nghĩa nét ranh giới:
+              • giáp SOFFIT STEP: đáy có bậc → bề dày PHẢI KHÁC vùng kề. Kề 1 dải dầm
+                thì sàn chạy tiếp qua dầm → lấy sàn ở phía bên kia dầm.
+              • chỉ giáp STEP: đáy phẳng → bề dày = vùng kề − độ hạ mặt trên."""
+            soff = [j for j in soffadj[i] if known[j] is not None]
+            if soff:
+                banned = {known[j] for j in soff}
+                score = {}
+                for j in soff:
+                    for k in soffadj[j]:
+                        if k != i and known[k] is not None and known[k] not in banned:
+                            score[known[k]] = score.get(known[k], 0.0) + _shared(j, k)
+                if score:
+                    return max(score, key=score.get), "slab beyond the soffit-step band"
+                return None, None
+            stp = [j for j in stepadj[i] if known[j] is not None
+                   and toc[i] is not None and toc[j] is not None]
+            if stp:
+                j = max(stp, key=lambda k: stepadj[i][k].length)
+                v = known[j] + (toc[i] - toc[j])
+                if v >= 50:
+                    return v, "flat soffit under the STEP"
+            return None, None
+
         for i in range(n):
             if thick[i] is None:
+                v, why = _infer_thick(i)
+                if v is not None:
+                    thick[i] = v
+                    log_fn(f"  ⚠ Slab region #{region_no+i+1} has no thickness → "
+                           f"{v}mm ({why}), CHECK MANUALLY", "warning")
+                    continue
                 inh = next((thick[j] for j in fulladj[i] if thick[j] is not None), None)
                 thick[i] = inh if inh is not None else base_t
                 log_fn(f"  ⚠ Slab region #{region_no+i+1} has no thickness → "
@@ -2170,6 +2304,14 @@ def run_conversion(config: dict, log_fn, should_cancel=None):
         data["walls"].extend(data["walls_curved"])
         log_fn(f"  Curved walls: added {len(data['walls_curved'])} centerline "
                f"segments (no merge/snap)", "info")
+
+    # ── LỖ MỞ thì không có support: cắt bỏ phần tim vách nằm trong lỗ ──
+    if data["openings"] and data["walls"]:
+        data["walls"] = _cut_walls_at_openings(data["walls"], data["openings"], log_fn)
+    for c in data["columns"]:
+        if _point_in_any(data["openings"], c["cx"], c["cy"]):
+            log_fn(f"  ⚠ Column @ ({c['cx']:.2f},{c['cy']:.2f}) is inside an opening "
+                   f"— CHECK MANUALLY", "warning")
 
     # ── Tự dò bề thickness + cao độ sàn theo STEP / SOFFIT STEP ──────
     if config.get("detect_slab_depth") and data["slabs"]:
